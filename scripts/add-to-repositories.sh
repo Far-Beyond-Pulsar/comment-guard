@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Adds the comment guard's workflow to every public repository of the organization that lacks it.
+#
+#   scripts/add-to-repositories.sh                    says what it would do
+#   scripts/add-to-repositories.sh --apply            does it, with a commit on each default branch
+#   scripts/add-to-repositories.sh --apply NAME ...   only these repositories
+#
+# Needs `gh`, signed in as someone who can write to the repositories. Running it again is safe: it never
+# changes a repository that already has the file. Forks without issues are left alone, because they follow
+# another project's main branch.
+set -euo pipefail
+
+owner=Far-Beyond-Pulsar
+file=.github/workflows/comment-guard.yml
+template="$(dirname "${BASH_SOURCE[0]}")/../$file"
+
+apply=false
+if [[ "${1:-}" == --apply ]]; then
+  apply=true
+  shift
+fi
+
+if (($#)); then
+  names=("$@")
+else
+  # `gh` on Windows can end lines with a carriage return.
+  mapfile -t names < <(gh api --paginate "orgs/$owner/repos?type=public&per_page=100" \
+    --jq '.[] | select((.archived or .disabled or (.fork and (.has_issues | not))) | not) | .name' | tr -d '\r' | sort)
+fi
+
+added=0 present=0 failed=()
+for name in "${names[@]}"; do
+  repository="repos/$owner/$name"
+  # The answer tells an absent file (404) from a repository that can't be read.
+  if answer=$(gh api "$repository/contents/$file" --jq .sha 2>&1); then
+    present=$((present + 1))
+    continue
+  elif [[ "$answer" != *"HTTP 404"* ]] || ! gh api "$repository/commits?per_page=1" --silent 2>/dev/null; then
+    failed+=("$name (empty, or can't be read)")
+    continue
+  fi
+  if ! $apply; then
+    echo "would add: $name"
+    added=$((added + 1))
+    continue
+  fi
+  # Each repository sweeps at its own minute, so that they don't all ask for a machine at once.
+  minute=$(($(printf %s "$name" | cksum | cut -d' ' -f1) % 60))
+  content=$(sed "s/- cron: .*/- cron: \"$minute * * * *\"/" "$template" | base64 | tr -d '\r\n')
+  # `[skip ci]`: nothing that a build reads has changed.
+  if gh api -X PUT "$repository/contents/$file" --silent -f content="$content" -f message="Add the comment guard [skip ci]
+
+It hides comments by outsiders that contain a command which downloads and runs
+code, and alerts the owners. See https://github.com/$owner/comment-guard
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_015BX6ww7AzSXKSqhUbaCKsy"; then
+    echo "added: $name"
+    added=$((added + 1))
+  else
+    failed+=("$name (the commit was refused)")
+  fi
+  sleep 1 # GitHub asks for a pause between writes
+done
+
+echo "$added added, $present already had it, ${#failed[@]} failed."
+if ((${#failed[@]})); then
+  printf '  %s\n' "${failed[@]}"
+  exit 1
+fi

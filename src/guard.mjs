@@ -8,7 +8,7 @@ import { discordMessage } from "./discord.mjs";
 
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]);
 const TRUSTED_PERMISSIONS = new Set(["admin", "maintain", "write"]);
-const SWEEP_MINUTES = 90; // longer than the schedule, because GitHub starts scheduled runs late or skips them
+const SWEEP_MINUTES = 180; // longer than the schedule, because GitHub starts scheduled runs late or skips them
 const MARKER = /<!-- comment-guard author=(\S+) items=(\S+) -->/;
 
 /** The few GitHub calls the guard makes. */

@@ -5,8 +5,8 @@ comments when an outsider posts them, warns the thread, and alerts the owners on
 
 ## Adding it to a repository
 
-Copy [`.github/workflows/comment-guard.yml`](.github/workflows/comment-guard.yml) from this repository to the same
-place in the other one. Nothing else is needed. Every repository follows this one's `main`, so a change here reaches
+Run `scripts/add-to-repositories.sh --apply NAME`, or without a name for every public repository that lacks it. It copies
+[`.github/workflows/comment-guard.yml`](.github/workflows/comment-guard.yml) there. Nothing else is needed. Every repository follows this one's `main`, so a change here reaches
 all of them.
 
 The action does nothing in a repository of another owner. To use it elsewhere, fork this repository and edit
@@ -27,7 +27,7 @@ GitHub cannot hide the text of an issue, a pull request or a discussion, so thos
 Hiding is not deleting: a maintainer can choose **Unhide** in the comment's menu, and the guard then leaves that
 comment alone unless its author edits it.
 
-Every 15 minutes a sweep reads what was written in issues and pull requests in the last 90. It is needed for reviews of
+Every hour a sweep reads what was written in issues and pull requests in the last three. It is needed for reviews of
 pull requests from forks, where GitHub gives the event a read-only token.
 
 ## Who is told
@@ -48,7 +48,8 @@ of one notifies nobody. That would take a token that can read the organization's
 
 ## What it does not catch
 
-- The few seconds before the comment is hidden, and the email GitHub has already sent.
+- The time before the comment is hidden, and the email GitHub has already sent. It is a few seconds when a machine is
+  free, and longer when the organization's builds use all of them.
 - A command disguised in a way the rules don't know, a plain link to malware, or a harmful package or repository named
   by its ordinary name.
 - Comments on a commit: hiding those needs permission to write code, which the guard should not have.
