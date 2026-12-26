@@ -150,7 +150,7 @@ test("a sweep reads the reviews of recent pull requests", async () => {
     lists: {
       issues: [comment({ number: 7, body: "A pull request", pull_request: {} })],
       "pulls/7/reviews": [
-        comment({ node_id: "PRR_old", submitted_at: "2026-01-01T01:00:00Z" }),
+        comment({ node_id: "PRR_old", submitted_at: "2025-12-30T12:00:00Z" }),
         comment({ node_id: "PRR_new", submitted_at: "2026-01-01T11:50:00Z" }),
       ],
     },
@@ -203,4 +203,27 @@ test("only a pull request from another repository is from a fork", () => {
   assert.equal(isFromFork(from({ full_name: "stranger/r" })), true);
   assert.equal(isFromFork(from(null)), true); // the fork was deleted
   assert.equal(isFromFork({ repository, issue: { number: 1 } }), false);
+});
+
+test("a sweep of reviews leaves everything else to its own event", async () => {
+  const github = fakeGitHub({
+    lists: {
+      issues: [comment({ node_id: "PR_1", number: 7, pull_request: {} })],
+      "issues/comments": [comment({ node_id: "IC_1" })],
+      "pulls/comments": [comment({ node_id: "PRRC_1", pull_request_url: "https://api.github.com/repos/o/r/pulls/7" })],
+      "pulls/7/reviews": [comment({ node_id: "PRR_1", submitted_at: new Date().toISOString() })],
+    },
+  });
+  await sweep(github, { ...OPTIONS, reviewsOnly: true });
+  assert.deepEqual([...github.state.hidden].sort(), ["PRRC_1", "PRR_1"]);
+});
+
+test("a sweep still finds what was written half a day ago", async () => {
+  const now = new Date("2026-01-02T12:00:00Z");
+  const github = fakeGitHub();
+  const asked = [];
+  const list = github.list;
+  github.list = (path) => (asked.push(path), list(path));
+  await sweep(github, OPTIONS, now);
+  assert.ok(asked.every((path) => path.includes("since=2026-01-01T12:00:00.000Z")));
 });

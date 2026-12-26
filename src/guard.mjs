@@ -8,7 +8,9 @@ import { discordMessage } from "./discord.mjs";
 
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]);
 const TRUSTED_PERMISSIONS = new Set(["admin", "maintain", "write"]);
-const SWEEP_MINUTES = 180; // longer than the schedule, because GitHub starts scheduled runs late or skips them
+const HOUR = 60 * 60_000;
+const SWEEP_HOURS = 24; // far longer than the schedule, because GitHub starts scheduled runs hours late or skips them
+const REVIEW_SWEEP_HOURS = 3;
 const MARKER = /<!-- comment-guard author=(\S+) items=(\S+) -->/;
 
 /** The few GitHub calls the guard makes. */
@@ -86,17 +88,17 @@ export function isFromFork({ pull_request: pull, repository }) {
   return Boolean(pull) && pull.head.repo?.full_name !== repository.full_name;
 }
 
-/** Everything written in issues and pull requests since `since`. */
-async function recentItems(client, since) {
+/** Everything written in issues and pull requests since `since`, or only the reviews and their comments. */
+async function recentItems(client, since, { reviewsOnly }) {
   const query = `since=${since.toISOString()}`;
   const threadOf = (url) => ({ kind: "issue", number: Number(url.split("/").pop()) });
   const [issues, comments, reviewComments] = await Promise.all([
     client.list(`issues?state=all&${query}`),
-    client.list(`issues/comments?${query}`),
+    reviewsOnly ? [] : client.list(`issues/comments?${query}`),
     client.list(`pulls/comments?${query}`),
   ]);
   const items = [
-    ...issues.map((issue) => item(issue, { kind: "issue", number: issue.number }, false)),
+    ...(reviewsOnly ? [] : issues).map((issue) => item(issue, { kind: "issue", number: issue.number }, false)),
     ...comments.map((comment) => item(comment, threadOf(comment.issue_url), true)),
     ...reviewComments.map((comment) => item(comment, threadOf(comment.pull_request_url), true)),
   ];
@@ -252,8 +254,14 @@ export async function check(client, target, { alert, tellDiscord, isSweep = fals
   return reason;
 }
 
-export async function sweep(client, options, now = new Date()) {
-  const items = await recentItems(client, new Date(now.getTime() - SWEEP_MINUTES * 60_000));
+/**
+ * Reads everything recent again. With `reviewsOnly` it reads just the reviews and their comments: after
+ * another event, that finds the reviews of pull requests from forks long before a late schedule does. The
+ * rest has events of its own, and reading it here too could post a second notice at the same moment.
+ */
+export async function sweep(client, { reviewsOnly = false, ...options }, now = new Date()) {
+  const hours = reviewsOnly ? REVIEW_SWEEP_HOURS : SWEEP_HOURS;
+  const items = await recentItems(client, new Date(now.getTime() - hours * HOUR), { reviewsOnly });
   const failures = [];
   for (const target of items) {
     await check(client, target, { ...options, isSweep: true }).catch((error) => failures.push(error));

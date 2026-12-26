@@ -27,8 +27,9 @@ GitHub cannot hide the text of an issue, a pull request or a discussion, so thos
 Hiding is not deleting: a maintainer can choose **Unhide** in the comment's menu, and the guard then leaves that
 comment alone unless its author edits it.
 
-Every hour a sweep reads what was written in issues and pull requests in the last three. It is needed for reviews of
-pull requests from forks, where GitHub gives the event a read-only token.
+Reviews of pull requests from forks need another way, because GitHub gives their events a read-only token. Every other
+event also looks for such reviews from the last three hours. A sweep on a schedule reads everything from the last day.
+It is set to run hourly, but GitHub can start it hours late.
 
 ## Who is told
 

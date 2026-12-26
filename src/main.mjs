@@ -1,4 +1,5 @@
-// What GitHub Actions runs. A schedule or a run by hand sweeps; any other event is about one text.
+// What GitHub Actions runs. A schedule or a run by hand sweeps. Any other event is about one text, and then
+// looks for reviews that had no usable event of their own.
 
 import { readFile } from "node:fs/promises";
 import { postToDiscord, TEST_MESSAGE } from "./discord.mjs";
@@ -34,6 +35,7 @@ async function main() {
   }
   const target = itemFromEvent(event);
   if (target && !(await check(client, target, options))) console.log("Nothing to hide.");
+  await sweep(client, { ...options, reviewsOnly: true });
 }
 
 await main();
