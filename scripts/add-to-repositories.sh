@@ -8,6 +8,7 @@
 # Needs `gh`, signed in as someone who can write to the repositories. Running it again is safe: it never
 # changes a repository that already has the file. Forks without issues are left alone, because they follow
 # another project's main branch.
+# `Template-Blank` is left alone too: new games start as a copy of it, and the workflow would go with them.
 set -euo pipefail
 
 owner=Far-Beyond-Pulsar
@@ -25,7 +26,7 @@ if (($#)); then
 else
   # `gh` on Windows can end lines with a carriage return.
   mapfile -t names < <(gh api --paginate "orgs/$owner/repos?type=public&per_page=100" \
-    --jq '.[] | select((.archived or .disabled or (.fork and (.has_issues | not))) | not) | .name' | tr -d '\r' | sort)
+    --jq '.[] | select((.archived or .disabled or .name == "Template-Blank" or (.fork and (.has_issues | not))) | not) | .name' | tr -d '\r' | sort)
 fi
 
 added=0 present=0 failed=()
