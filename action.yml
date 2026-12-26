@@ -1,0 +1,18 @@
+name: Comment guard
+description: Hides comments by outsiders that contain a command which downloads and runs code, and warns the owners
+
+inputs:
+  discord-webhook:
+    description: Address of the Discord webhook to alert. Without it only GitHub is told.
+    required: false
+  discord-test:
+    description: Set to true to only post a test message to Discord.
+    required: false
+  github-token:
+    description: Token that can write to issues, pull requests and discussions.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: node24
+  main: src/main.mjs
