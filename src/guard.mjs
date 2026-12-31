@@ -33,7 +33,7 @@ export function createClient({ token, repository, apiUrl = "https://api.github.c
     }
     return response.json();
   }
-  const rest = (method, path, body) => call(`${apiUrl}/repos/${repository}/${path}`, method, body);
+  const rest = (method, path, body) => call(`${apiUrl}/repos/${repository}${path && `/${path}`}`, method, body);
   return {
     rest,
     async list(path) {
@@ -88,18 +88,42 @@ export function isFromFork({ pull_request: pull, repository }) {
   return Boolean(pull) && pull.head.repo?.full_name !== repository.full_name;
 }
 
+/**
+ * The pull requests of a repository without issues, and what was said in them. GitHub answers 404 there when
+ * asked for the issues and their comments, which hold those of pull requests elsewhere.
+ */
+async function recentPulls(client, since) {
+  const pulls = [];
+  for (let page = 1; ; page++) {
+    const batch = await client.rest("GET", `pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`);
+    const recent = batch.filter((pull) => new Date(pull.updated_at) >= since);
+    pulls.push(...recent.map((pull) => ({ ...pull, pull_request: {} })));
+    if (recent.length < 100) break;
+  }
+  const comments = [];
+  for (const { number } of pulls) {
+    comments.push(...(await client.list(`issues/${number}/comments?since=${since.toISOString()}`)));
+  }
+  return [pulls, comments];
+}
+
 /** Everything written in issues and pull requests since `since`, or only the reviews and their comments. */
 async function recentItems(client, since, { reviewsOnly }) {
   const query = `since=${since.toISOString()}`;
   const threadOf = (url) => ({ kind: "issue", number: Number(url.split("/").pop()) });
-  const [issues, comments, reviewComments] = await Promise.all([
-    client.list(`issues?state=all&${query}`),
-    reviewsOnly ? [] : client.list(`issues/comments?${query}`),
+  const { has_issues: hasIssues } = await client.rest("GET", "");
+  const [[issues, comments], reviewComments] = await Promise.all([
+    hasIssues
+      ? Promise.all([
+          client.list(`issues?state=all&${query}`),
+          reviewsOnly ? [] : client.list(`issues/comments?${query}`),
+        ])
+      : recentPulls(client, since),
     client.list(`pulls/comments?${query}`),
   ]);
   const items = [
     ...(reviewsOnly ? [] : issues).map((issue) => item(issue, { kind: "issue", number: issue.number }, false)),
-    ...comments.map((comment) => item(comment, threadOf(comment.issue_url), true)),
+    ...(reviewsOnly ? [] : comments).map((comment) => item(comment, threadOf(comment.issue_url), true)),
     ...reviewComments.map((comment) => item(comment, threadOf(comment.pull_request_url), true)),
   ];
   for (const { number } of issues.filter((issue) => issue.pull_request)) {

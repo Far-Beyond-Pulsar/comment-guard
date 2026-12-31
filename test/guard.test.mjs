@@ -8,12 +8,14 @@ const OPTIONS = { alert, tellDiscord: async () => {} };
 const BOT = { login: "github-actions[bot]", type: "Bot" };
 
 /** GitHub, in memory: remembers what was hidden and which notices were posted. */
-function fakeGitHub({ permission = "read", hidden = [], comments = [], lists = {}, hidingFails = false } = {}) {
+function fakeGitHub({ permission = "read", hidden = [], comments = [], lists = {}, hidingFails = false, hasIssues = true } = {}) {
   const state = { hidden: new Set(hidden), comments: [...comments], discussion: [] };
   return {
     state,
     async rest(method, path, body) {
       if (path.startsWith("collaborators/")) return { permission };
+      if (method === "GET" && path === "") return { has_issues: hasIssues };
+      if (method === "GET" && path.startsWith("pulls?")) return lists.pulls ?? [];
       if (method === "POST") {
         state.comments.push({ id: state.comments.length + 1, body: body.body, user: BOT });
       } else if (method === "PATCH") {
@@ -23,6 +25,7 @@ function fakeGitHub({ permission = "read", hidden = [], comments = [], lists = {
       }
     },
     async list(path) {
+      if (!hasIssues && /^issues(\/comments)?\?/.test(path)) throw new Error(`GET ${path} answered 404`);
       if (/^issues\/\d+\/comments$/.test(path)) return state.comments;
       return lists[path.split("?")[0]] ?? [];
     },
@@ -226,4 +229,30 @@ test("a sweep still finds what was written half a day ago", async () => {
   github.list = (path) => (asked.push(path), list(path));
   await sweep(github, OPTIONS, now);
   assert.ok(asked.every((path) => path.includes("since=2026-01-01T12:00:00.000Z")));
+});
+
+test("a sweep of a repository without issues reads its pull requests", async () => {
+  const now = new Date("2026-01-01T12:00:00Z");
+  const github = fakeGitHub({
+    hasIssues: false,
+    lists: {
+      pulls: [
+        comment({ node_id: "PR_7", number: 7, body: "A pull request", updated_at: "2026-01-01T11:50:00Z" }),
+        comment({ node_id: "PR_6", number: 6, body: "An old one", updated_at: "2025-12-01T00:00:00Z" }),
+      ],
+      "issues/7/comments": [comment({ node_id: "IC_7" })],
+      "issues/6/comments": [comment({ node_id: "IC_6" })],
+      "pulls/7/reviews": [comment({ node_id: "PRR_7", submitted_at: "2026-01-01T11:50:00Z" })],
+    },
+  });
+  await sweep(github, OPTIONS, now);
+  assert.deepEqual([...github.state.hidden].sort(), ["IC_7", "PRR_7"]);
+});
+
+test("a repository that cannot be read fails the sweep", async () => {
+  const github = fakeGitHub();
+  github.rest = async () => {
+    throw new Error("GET /repos/o/r answered 404");
+  };
+  await assert.rejects(sweep(github, OPTIONS), /answered 404/);
 });
