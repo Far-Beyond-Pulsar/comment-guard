@@ -8,13 +8,14 @@ const OPTIONS = { alert, tellDiscord: async () => {} };
 const BOT = { login: "github-actions[bot]", type: "Bot" };
 
 /** GitHub, in memory: remembers what was hidden and which notices were posted. */
-function fakeGitHub({ permission = "read", hidden = [], comments = [], lists = {}, hidingFails = false, hasIssues = true } = {}) {
+function fakeGitHub({ permission = "read", hidden = [], comments = [], lists = {}, hidingFails = false, hasIssues = true, hasPulls = true } = {}) {
   const state = { hidden: new Set(hidden), comments: [...comments], discussion: [] };
   return {
     state,
     async rest(method, path, body) {
       if (path.startsWith("collaborators/")) return { permission };
-      if (method === "GET" && path === "") return { has_issues: hasIssues };
+      if (method === "GET" && path === "") return { has_issues: hasIssues, has_pull_requests: hasPulls };
+      if (method === "GET" && !hasPulls && path.startsWith("pulls")) throw new Error(`GET ${path} answered 404`);
       if (method === "GET" && path.startsWith("pulls?")) return lists.pulls ?? [];
       if (method === "POST") {
         state.comments.push({ id: state.comments.length + 1, body: body.body, user: BOT });
@@ -25,6 +26,7 @@ function fakeGitHub({ permission = "read", hidden = [], comments = [], lists = {
       }
     },
     async list(path) {
+      if (!hasPulls && path.startsWith("pulls")) throw new Error(`GET ${path} answered 404`);
       if (!hasIssues && /^issues(\/comments)?\?/.test(path)) throw new Error(`GET ${path} answered 404`);
       if (/^issues\/\d+\/comments$/.test(path)) return state.comments;
       return lists[path.split("?")[0]] ?? [];
@@ -255,4 +257,14 @@ test("a repository that cannot be read fails the sweep", async () => {
     throw new Error("GET /repos/o/r answered 404");
   };
   await assert.rejects(sweep(github, OPTIONS), /answered 404/);
+});
+
+test("a sweep of a repository without pull requests asks for none", async () => {
+  const github = fakeGitHub({ hasPulls: false, lists: { "issues/comments": [comment()] } });
+  await sweep(github, OPTIONS);
+  assert.ok(github.state.hidden.has("IC_1"));
+});
+
+test("a sweep of a repository without either finds nothing to read", async () => {
+  await sweep(fakeGitHub({ hasIssues: false, hasPulls: false }), OPTIONS);
 });

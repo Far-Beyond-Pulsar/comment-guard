@@ -111,15 +111,18 @@ async function recentPulls(client, since) {
 async function recentItems(client, since, { reviewsOnly }) {
   const query = `since=${since.toISOString()}`;
   const threadOf = (url) => ({ kind: "issue", number: Number(url.split("/").pop()) });
-  const { has_issues: hasIssues } = await client.rest("GET", "");
+  // A repository can have either turned off, and GitHub then answers 404 when asked for them.
+  const { has_issues: hasIssues, has_pull_requests: hasPulls = true } = await client.rest("GET", "");
   const [[issues, comments], reviewComments] = await Promise.all([
     hasIssues
       ? Promise.all([
           client.list(`issues?state=all&${query}`),
           reviewsOnly ? [] : client.list(`issues/comments?${query}`),
         ])
-      : recentPulls(client, since),
-    client.list(`pulls/comments?${query}`),
+      : hasPulls
+        ? recentPulls(client, since)
+        : [[], []],
+    hasPulls ? client.list(`pulls/comments?${query}`) : [],
   ]);
   const items = [
     ...(reviewsOnly ? [] : issues).map((issue) => item(issue, { kind: "issue", number: issue.number }, false)),
