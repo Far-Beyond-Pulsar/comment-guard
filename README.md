@@ -9,6 +9,11 @@ Run `scripts/add-to-repositories.sh --apply NAME`, or without a name for every p
 [`.github/workflows/comment-guard.yml`](.github/workflows/comment-guard.yml) there. Nothing else is needed. Every repository follows this one's `main`, so a change here reaches
 all of them.
 
+That file only calls the job in
+[Pulsar-Native's `comment-guard.yml`](https://github.com/Far-Beyond-Pulsar/Pulsar-Native/blob/main/.github/workflows/comment-guard.yml),
+pinned to a commit. To change the job, change it there, move the pin here and run the script with
+`--replace --apply`.
+
 The action does nothing in a repository of another owner. To use it elsewhere, fork this repository and edit
 `alert.json`.
 
